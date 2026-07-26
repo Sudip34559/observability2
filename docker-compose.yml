@@ -1,0 +1,157 @@
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    volumes:
+      - ./conf/Caddyfile:/etc/caddy/Caddyfile
+      - caddy-data:/data
+      - caddy-config:/config
+    environment:
+      - OTEL_DOMAIN=${OTEL_DOMAIN}
+      - CONSUL_DOMAIN=${CONSUL_DOMAIN}
+      - GRAFANA_DOMAIN=${GRAFANA_DOMAIN}
+    networks:
+      - observability-network
+    depends_on:
+      - otel-collector
+      - consul
+      - grafana
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:latest
+    command: ["--config=/etc/otelcol-contrib/otel-collector.yml"]
+    volumes:
+      - ./conf/otel-collector.yml:/etc/otelcol-contrib/otel-collector.yml
+    restart: unless-stopped
+    depends_on:
+      - tempo
+      - loki
+    networks:
+      - observability-network
+    ports:
+      - "4317:4317" # OTLP gRPC
+      - "4318:4318" # OTLP HTTP (also proxied by Caddy for otel.sudiptunga.in)
+      - "13133:13133" # health check
+
+  tempo:
+    image: grafana/tempo:latest
+    command: ["-config.file=/etc/tempo/config.yaml"]
+    volumes:
+      - ./conf/tempo.yaml:/etc/tempo/config.yaml
+      - tempo-data:/var/tempo
+    restart: unless-stopped
+    networks:
+      - observability-network
+
+  loki:
+    image: grafana/loki:latest
+    command: -config.file=/etc/loki/config.yaml
+    volumes:
+      - ./conf/loki.yaml:/etc/loki/config.yaml
+      - loki-data:/loki
+    restart: unless-stopped
+    networks:
+      - observability-network
+
+  prometheus:
+    image: prom/prometheus:latest
+    volumes:
+      - ./conf/prometheus.yml:/etc/prometheus/prometheus.yml
+      - ./conf/alert-rules:/etc/prometheus/alert-rules
+      - prometheus-data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--web.enable-remote-write-receiver"
+      - "--enable-feature=exemplar-storage"
+    restart: unless-stopped
+    depends_on:
+      - consul
+      - alertmanager
+    networks:
+      - observability-network
+
+  alertmanager:
+    image: prom/alertmanager:latest
+    volumes:
+      - ./conf/alertmanager.yml:/etc/alertmanager/alertmanager.yml
+      - alertmanager-data:/alertmanager
+    command:
+      - "--config.file=/etc/alertmanager/alertmanager.yml"
+      - "--storage.path=/alertmanager"
+    restart: unless-stopped
+    networks:
+      - observability-network
+
+  blackbox-exporter:
+    image: prom/blackbox-exporter:latest
+    volumes:
+      - ./conf/blackbox.yml:/etc/blackbox_exporter/config.yml
+    command:
+      - "--config.file=/etc/blackbox_exporter/config.yml"
+    cap_add:
+      - NET_RAW
+    restart: unless-stopped
+    networks:
+      - observability-network
+
+  consul:
+    image: hashicorp/consul:latest
+    volumes:
+      - consul-data:/consul/data
+      - ./conf/consul.hcl:/consul/config/consul.hcl
+    command: >
+      agent -server -bootstrap-expect=1 -ui -client=0.0.0.0
+      -bind=0.0.0.0
+      -advertise="${CONSUL_ADVERTISE_IP}"
+      -encrypt="${CONSUL_ENCRYPT_KEY}"
+      -config-dir=/consul/config
+    restart: unless-stopped
+    networks:
+      - observability-network
+    ports:
+      - "8500:8500"
+      - "8600:8600/udp"
+      - "8301:8301/tcp"
+      - "8301:8301/udp"
+      - "8300:8300/tcp"
+    environment:
+      - CONSUL_ADVERTISE_IP=${CONSUL_ADVERTISE_IP}
+      - CONSUL_ENCRYPT_KEY=${CONSUL_ENCRYPT_KEY}
+
+  grafana:
+    image: grafana/grafana:latest
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./conf/grafana-datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml
+      - ./conf/dashboards:/etc/grafana/provisioning/dashboards
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=${GF_ADMIN_PASSWORD}
+      - GF_USERS_ALLOW_SIGN_UP=false
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+      - loki
+      - tempo
+      - alertmanager
+    networks:
+      - observability-network
+
+volumes:
+  caddy-data:
+  caddy-config:
+  tempo-data:
+  loki-data:
+  prometheus-data:
+  alertmanager-data:
+  consul-data:
+  grafana-data:
+
+networks:
+  observability-network:
+    driver: bridge
