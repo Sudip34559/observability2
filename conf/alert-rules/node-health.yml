@@ -1,0 +1,58 @@
+groups:
+  - name: node_health
+    rules:
+      - alert: NodeDown
+        expr: up{job="node-exporter"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Node down"
+          description: "Node {{ $labels.instance }} is unreachable"
+
+      - alert: NodeHighCpuUsage
+        expr: 100 - (avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 90
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU usage on {{ $labels.instance }}"
+          description: "CPU usage is {{ $value | humanize }}% on {{ $labels.instance }}"
+
+      - alert: NodeHighMemoryUsage
+        expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 90
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High memory usage on {{ $labels.instance }}"
+          description: "Memory usage is {{ $value | humanize }}% on {{ $labels.instance }}"
+
+      - alert: NodeDiskSpaceLow
+        expr: (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay"}) < 0.1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Low disk space on {{ $labels.instance }}"
+          description: "Only {{ $value | humanizePercentage }} free on {{ $labels.mountpoint }} ({{ $labels.instance }})"
+
+  - name: blackbox_health
+    rules:
+      - alert: ServiceEndpointDown
+        expr: probe_success{job="blackbox-http"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "HTTP endpoint down"
+          description: "{{ $labels.instance }} is not responding"
+
+      - alert: NodePingDown
+        expr: probe_success{job="blackbox-icmp"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Node not responding to ping"
+          description: "{{ $labels.instance }} is unreachable via ICMP"

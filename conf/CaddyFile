@@ -1,0 +1,19 @@
+# Caddy automatically handles HTTPS via Let's Encrypt for any domain
+# you point at this server. Just make sure DNS A/AAAA records for
+# each hostname below point to this server's IP.
+#
+# Domains come from environment variables (set them in .env, see
+# docker-compose.yml). {$VAR} is Caddyfile syntax for "read this from
+# the environment the caddy container was started with".
+
+{$OTEL_DOMAIN} {
+    reverse_proxy otel-collector:4318
+}
+
+{$CONSUL_DOMAIN} {
+    reverse_proxy consul:8500
+}
+
+{$GRAFANA_DOMAIN} {
+    reverse_proxy grafana:3000
+}

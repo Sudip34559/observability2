@@ -1,0 +1,83 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+alerting:
+  alertmanagers:
+    # Direct — no Collector involved. Prometheus talks to Alertmanager itself.
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+rule_files:
+  - "/etc/prometheus/alert-rules/*.yml"
+
+scrape_configs:
+  # App metrics that came in via OTLP → Collector's Prometheus-format endpoint
+  - job_name: "otel-collector"
+    static_configs:
+      - targets: ["otel-collector:8889"]
+
+  # Node health — DIRECT scrape, bypasses the Collector entirely.
+  # node-exporter already speaks Prometheus's native format.
+  - job_name: "node-exporter"
+    consul_sd_configs:
+      - server: "consul:8500"
+        services: ["node-exporter"]
+    relabel_configs:
+      - source_labels: [__meta_consul_node]
+        target_label: instance
+      - source_labels: [__meta_consul_service_metadata_env]
+        target_label: env
+
+  # App-level health — ytm-proctoring-backend, one instance per node, via Consul SD
+  - job_name: "ytm-proctoring-backend"
+    consul_sd_configs:
+      - server: "consul:8500"
+        services: ["ytm-proctoring-backend"]
+    relabel_configs:
+      - source_labels: [__meta_consul_node]
+        target_label: instance
+      - source_labels: [__meta_consul_service_metadata_env]
+        target_label: env
+
+  # Endpoint ping health — also DIRECT, via blackbox-exporter, no Collector hop.
+  - job_name: "blackbox-icmp"
+    consul_sd_configs:
+      - server: "consul:8500"
+        services: ["node-exporter"]
+    params:
+      module: [icmp_ping]
+    metrics_path: /probe
+    relabel_configs:
+      - source_labels: [__meta_consul_address]
+        target_label: __param_target
+      - source_labels: [__meta_consul_node]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
+
+  # HTTP endpoint health — also DIRECT
+  - job_name: "blackbox-http"
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets:
+          - https://ytm-proctoring-mediasoup.youtestme.com
+          - https://ytm-proctoring-dev.youtestme.com
+          - https://ytm-proctoring-perf.youtestme.com
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
+
+  # Consul metrics
+  - job_name: "consul"
+    metrics_path: /v1/agent/metrics
+    params:
+      format: [prometheus]
+    static_configs:
+      - targets: ["consul:8500"]
