@@ -15,7 +15,7 @@ route:
 receivers:
   - name: "slack"
     slack_configs:
-      - api_url: "https://hooks.slack.com/services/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"
+      - api_url: "__WEBHOOK_URL__"
         channel: "#alerts"
         send_resolved: true
         title: "{{ .CommonLabels.alertname }}"
@@ -27,7 +27,7 @@ receivers:
 
   - name: "slack-critical"
     slack_configs:
-      - api_url: "https://hooks.slack.com/services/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"
+      - api_url: "__CRITICAL_WEBHOOK_URL__"
         channel: "#alerts-critical"
         send_resolved: true
         title: "🚨 {{ .CommonLabels.alertname }}"
